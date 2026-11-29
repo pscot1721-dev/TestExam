@@ -64,7 +64,7 @@ header>div{min-width:0}
 .session-info>div{display:flex;flex-direction:column;gap:1px;min-width:0}
 .session-info span{font-size:11px;color:var(--muted);font-weight:600;white-space:nowrap}
 .session-info strong{font-size:13px;color:var(--ink-2);font-weight:750;white-space:nowrap;font-variant-numeric:tabular-nums}
-.session-clock{display:inline;font-variant-numeric:tabular-nums}.session-clock .clock-seconds{color:inherit;font:inherit;font-weight:inherit}
+.session-info strong .session-clock{display:inline;color:var(--ink-2);font-size:13px;font-weight:750;line-height:inherit;font-variant-numeric:tabular-nums}.session-info strong .session-clock .clock-seconds{color:var(--ink-2);font:inherit;font-weight:inherit}@media(max-width:760px){.session-info strong .session-clock{font-size:12px}}
 @media(max-width:760px){.session-info{width:100%;justify-content:space-between;gap:10px;order:2}.session-info strong{font-size:12px}.page-head{align-items:flex-start;flex-wrap:wrap}}
 /* ---------- layout ---------- */
 main{max-width:1200px;margin:0 auto;padding:32px 24px 80px}
@@ -1297,8 +1297,8 @@ let sessionClockTimer=null;
 async function renderSessionInfo(){
  const dateEl=$('#session-date'),timeEl=$('#session-time'),ipEl=$('#session-ip');
  if(!dateEl||!timeEl||!ipEl)return;
- const updateClock=()=>{const now=new Date();dateEl.textContent=now.toLocaleDateString('th-TH',{day:'2-digit',month:'2-digit',year:'numeric'});const hhmm=now.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',hour12:false});const seconds=String(now.getSeconds()).padStart(2,'0');timeEl.innerHTML=`<span class="session-clock">${hhmm}:<span class="clock-seconds" id="session-seconds">${seconds}</span></span>`;};
-  updateClock();clearTimeout(sessionClockTimer);const tickClock=()=>{if(!$('#session-date')){clearTimeout(sessionClockTimer);return;}updateClock();sessionClockTimer=setTimeout(tickClock,1000-(Date.now()%1000));};sessionClockTimer=setTimeout(tickClock,1000-(Date.now()%1000));
+ const updateClock=()=>{const now=new Date();dateEl.textContent=now.toLocaleDateString('th-TH',{day:'2-digit',month:'2-digit',year:'numeric'});const hhmm=now.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',hour12:false});const seconds=String(now.getSeconds()).padStart(2,'0');let clock=timeEl.querySelector('.session-clock');if(!clock){timeEl.innerHTML='<span class="session-clock"><span class="clock-hhmm"></span>:<span class="clock-seconds"></span></span>';clock=timeEl.querySelector('.session-clock');}clock.querySelector('.clock-hhmm').textContent=hhmm;clock.querySelector('.clock-seconds').textContent=seconds;};
+  updateClock();clearInterval(sessionClockTimer);sessionClockTimer=setInterval(()=>{if(!$('#session-date')){clearInterval(sessionClockTimer);return;}updateClock();},250);
  ipEl.textContent='กำลังตรวจสอบ…';
  try{const response=await fetch('https://api.ipify.org?format=json',{cache:'no-store',signal:AbortSignal.timeout(7000)});if(!response.ok)throw Error('IP lookup failed');const data=await response.json();if($('#session-ip'))$('#session-ip').textContent=data.ip||'ไม่สามารถระบุได้';}
  catch{if($('#session-ip'))$('#session-ip').textContent='ไม่สามารถระบุได้';}
