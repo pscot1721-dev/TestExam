@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta name="theme-color" content="#101b36">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.sheetjs.com; style-src 'unsafe-inline'; connect-src https://qmqcytaqdnvhpzubtbae.supabase.co; img-src 'self' data: https://qmqcytaqdnvhpzubtbae.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.sheetjs.com; style-src 'unsafe-inline'; connect-src https://qmqcytaqdnvhpzubtbae.supabase.co https://api.ipify.org; img-src 'self' data: https://qmqcytaqdnvhpzubtbae.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>SmartExam · ระบบจัดการการสอบออนไลน์</title>
 <style>
 /* SmartExam UI v2 — single consolidated design system (replaces the stacked "Upgrade" overrides) */
@@ -59,6 +59,12 @@ header>div{min-width:0}
 .user-meta strong{display:block;font-size:14px;font-weight:700}
 .user-meta small{display:block;font-size:12px}
 
+/* Dashboard session information */
+.session-info{display:flex;align-items:center;justify-content:flex-end;gap:22px;min-width:0;padding:9px 14px;border:1px solid var(--line);border-radius:13px;background:rgba(255,255,255,.82);box-shadow:0 2px 8px rgba(35,55,80,.04)}
+.session-info>div{display:flex;flex-direction:column;gap:1px;min-width:0}
+.session-info span{font-size:11px;color:var(--muted);font-weight:600;white-space:nowrap}
+.session-info strong{font-size:13px;color:var(--ink-2);font-weight:750;white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:760px){.session-info{width:100%;justify-content:space-between;gap:10px;order:2}.session-info strong{font-size:12px}.page-head{align-items:flex-start;flex-wrap:wrap}}
 /* ---------- layout ---------- */
 main{max-width:1200px;margin:0 auto;padding:32px 24px 80px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -1286,6 +1292,16 @@ const classOptions=(selected='')=>sortClasses(classes.filter(c=>!c.archived)).ma
 const backButton=(to='exams',label='ย้อนกลับ')=>`<div class="backline"><button type="button" class="secondary" data-action="go-back" data-to="${to}">ย้อนกลับ</button></div>`;
 const safeFile=s=>String(s||'report').replace(/[\/:*?"<>|]/g,'_').slice(0,80);
 function studentRoom(st,classId=''){const cs=st.classes||[];return classId?cs.find(c=>c.id===classId)||{}:cs[0]||{};}
+let sessionClockTimer=null;
+async function renderSessionInfo(){
+ const dateEl=$('#session-date'),timeEl=$('#session-time'),ipEl=$('#session-ip');
+ if(!dateEl||!timeEl||!ipEl)return;
+ const updateClock=()=>{const now=new Date();dateEl.textContent=now.toLocaleDateString('th-TH',{day:'2-digit',month:'2-digit',year:'numeric'});timeEl.textContent=now.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});};
+ updateClock();clearInterval(sessionClockTimer);sessionClockTimer=setInterval(()=>{if(!$('#session-date')){clearInterval(sessionClockTimer);return;}updateClock();},1000);
+ ipEl.textContent='กำลังตรวจสอบ…';
+ try{const response=await fetch('https://api.ipify.org?format=json',{cache:'no-store',signal:AbortSignal.timeout(7000)});if(!response.ok)throw Error('IP lookup failed');const data=await response.json();if($('#session-ip'))$('#session-ip').textContent=data.ip||'ไม่สามารถระบุได้';}
+ catch{if($('#session-ip'))$('#session-ip').textContent='ไม่สามารถระบุได้';}
+}
 function account(){
  if(profile)document.body.dataset.role=profile.role;else delete document.body.dataset.role;
  $('#account').innerHTML=profile?`${profile.role==='admin'?`<div class="user-chip"><div class="user-meta"><strong>ผู้ดูแลระบบ</strong></div></div>`:profile.role==='student'?'':`<div class="user-chip"><div class="user-meta"><strong>${esc(profile.name)}</strong>${profile.organization?`<small>${esc(profile.organization)}</small>`:''}</div></div>`}<button class="secondary" data-action="logout">ออกจากระบบ</button>`:'';
@@ -1300,8 +1316,9 @@ async function teacherHome(tab='dashboard'){
  const titleIcon={dashboard:'house',exams:'clipboard-list',students:'users-round',classes:'door-open'}[tab]||'clipboard-list';
  const createAction={exams:'new-exam',classes:'new-class'}[tab];
  const createLabel={exams:'สร้างข้อสอบ',classes:'สร้างห้องเรียน'}[tab];
- app.innerHTML=`${nav(tab)}<div class="teacher-main"><div class="page-head"><div><h1 class="page-title"><span class="page-title-icon" aria-hidden="true">${uiIcon(titleIcon)}</span>${title}</h1></div>${createAction?`<button data-action="${createAction}">＋ ${createLabel}</button>`:''}</div>`;
+ app.innerHTML=`${nav(tab)}<div class="teacher-main"><div class="page-head"><div><h1 class="page-title"><span class="page-title-icon" aria-hidden="true">${uiIcon(titleIcon)}</span>${title}</h1></div>${tab==='dashboard'?`<div class="session-info" id="session-info"><div><span>วัน/เดือน/ปี</span><strong id="session-date">กำลังโหลด…</strong></div><div><span>เวลา</span><strong id="session-time">--:--:--</strong></div><div><span>IP</span><strong id="session-ip">กำลังตรวจสอบ…</strong></div></div>`:createAction?`<button data-action="${createAction}">＋ ${createLabel}</button>`:''}</div>`;
  if(tab==='dashboard'){
+  renderSessionInfo();
   const activeClasses=sortClasses(classes.filter(c=>!c.archived));
   app.innerHTML+=`<section class="welcome-panel"><h1>ยินดีต้อนรับ ${esc(profile.name||'')}</h1><p>${esc(profile.organization||'')}</p></section><div class="dashboard-grid"><article class="dashboard-stat"><div class="dashboard-stat-icon" aria-hidden="true">♙</div><div><small>นักเรียนทั้งหมด</small><strong>${students.length.toLocaleString('th-TH')}</strong><span>คน</span></div></article><article class="dashboard-stat"><div class="dashboard-stat-icon" aria-hidden="true">▦</div><div><small>ห้องเรียนทั้งหมด</small><strong>${activeClasses.length.toLocaleString('th-TH')}</strong><span>ห้อง</span></div></article><article class="dashboard-stat"><div class="dashboard-stat-icon" aria-hidden="true">▧</div><div><small>ข้อสอบทั้งหมด</small><strong>${exams.length.toLocaleString('th-TH')}</strong><span>ชุด</span></div></article></div>`;
  }
