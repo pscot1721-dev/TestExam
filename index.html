@@ -924,8 +924,9 @@ async function api(action,data={},keepalive=false){data={...data,client_version:
  if(student)headers['x-student-token']=student.token;
  else if(teacher?.token)headers['x-staff-token']=teacher.token;
  else if(teacher)headers.Authorization='Bearer '+await teacherToken();
+ const requestStartedAt=Date.now();
  const r=await fetch(SUPABASE_URL+'/functions/v1/'+(management?'manage-student':'exam-engine'),{method:'POST',headers,body:JSON.stringify({action,data}),keepalive,signal:keepalive?undefined:AbortSignal.timeout(20000)});
- const j=await r.json();
+ const serverTime=Date.parse(r.headers.get('X-Server-Time')||'');if(Number.isFinite(serverTime))serverClockOffset=serverTime-(requestStartedAt+Date.now())/2;observedClientIp=r.headers.get('X-Observed-IP')||observedClientIp;
  if(!r.ok||j?.error){const err=Error(j?.error||'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ');err.details=j;if(j?.unauthorized){persistDraft();current=null;teacher=student=null;sessionStorage.removeItem('te-teacher');sessionStorage.removeItem('te-student');login();}throw err}return j;
 }
 function newQuestion(kind){return {kind,prompt:'',prompt_image:'',options:kind==='mcq'?['','']:[],option_images:kind==='mcq'?['','']:[],correct_index:kind==='mcq'?0:null,correct_indices:kind==='mcq'?[0]:[],multi_correct:false,rubric:'',points:1}}
@@ -1182,7 +1183,7 @@ function renderAttemptReport(a){
  ${written.length?`<h2>ตรวจข้อสอบอัตนัย</h2>${written.map(q=>writtenGradingCard(q,a)).join('')}`:''}
  ${mcq.length?`<h2 style="margin-top:24px">ผลการสอบปรนัย</h2>${mcq.map(q=>mcqReviewCard(q)).join('')}`:''}
  ${!written.length&&!mcq.length?'<div class="card empty">ไม่พบข้อคำถามในรายงานนี้</div>':''}
- <div class="card tablewrap"><h2 style="padding:18px 18px 0">เหตุการณ์ระหว่างทำข้อสอบ</h2><table><thead><tr><th>เหตุการณ์</th><th>เวลาเริ่ม</th><th>เวลาสิ้นสุด</th><th>เวลาที่ใช้ (วินาที)</th><th>อุปกรณ์ที่ใช้</th></tr></thead><tbody>${eventRows||'<tr><td colspan="5" class="muted">ไม่มีเหตุการณ์ที่บันทึกไว้</td></tr>'}</tbody></table></div>`;
+ <div class="card tablewrap"><h2 style="padding:18px 18px 0">เหตุการณ์ระหว่างทำข้อสอบ</h2><table><thead><tr><th>เหตุการณ์</th><th>เวลาเริ่ม</th><th>เวลาสิ้นสุด</th><th>เวลาที่ใช้ (วินาที)</th><th>อุปกรณ์ที่ใช้ / IP</th></tr></thead><tbody>${eventRows||'<tr><td colspan="5" class="muted">ไม่มีเหตุการณ์ที่บันทึกไว้</td></tr>'}</tbody></table></div>`;
 }
 const cacheKey=id=>'te-draft-'+id, eventsKey=id=>'te-events-'+id;
 function syncClock(a){clockBase=new Date(a.server_now).getTime();clockMark=performance.now()}
@@ -1293,13 +1294,13 @@ const classOptions=(selected='')=>sortClasses(classes.filter(c=>!c.archived)).ma
 const backButton=(to='exams',label='ย้อนกลับ')=>`<div class="backline"><button type="button" class="secondary" data-action="go-back" data-to="${to}">ย้อนกลับ</button></div>`;
 const safeFile=s=>String(s||'report').replace(/[\/:*?"<>|]/g,'_').slice(0,80);
 function studentRoom(st,classId=''){const cs=st.classes||[];return classId?cs.find(c=>c.id===classId)||{}:cs[0]||{};}
-let sessionClockTimer=null;
+let sessionClockTimer=null,serverClockOffset=0,observedClientIp='';function serverNow(){return new Date(Date.now()+serverClockOffset)}
 async function renderSessionInfo(){
  const dateEl=$('#session-date'),timeEl=$('#session-time'),ipEl=$('#session-ip');
  if(!dateEl||!timeEl||!ipEl)return;
  const updateClock=()=>{const now=new Date();dateEl.textContent=now.toLocaleDateString('th-TH',{day:'2-digit',month:'2-digit',year:'numeric'});const hhmm=now.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',hour12:false});const seconds=String(now.getSeconds()).padStart(2,'0');let clock=timeEl.querySelector('.session-clock');if(!clock){timeEl.innerHTML='<span class="session-clock"><span class="clock-hhmm"></span>:<span class="clock-seconds"></span></span>';clock=timeEl.querySelector('.session-clock');}clock.querySelector('.clock-hhmm').textContent=hhmm;clock.querySelector('.clock-seconds').textContent=seconds;};
   updateClock();clearInterval(sessionClockTimer);sessionClockTimer=setInterval(()=>{if(!$('#session-date')){clearInterval(sessionClockTimer);return;}updateClock();},250);
- ipEl.textContent='กำลังตรวจสอบ…';
+ ipEl.textContent=observedClientIp||'ไม่สามารถระบุได้';
  try{const response=await fetch('https://api.ipify.org?format=json',{cache:'no-store',signal:AbortSignal.timeout(7000)});if(!response.ok)throw Error('IP lookup failed');const data=await response.json();if($('#session-ip'))$('#session-ip').textContent=data.ip||'ไม่สามารถระบุได้';}
  catch{if($('#session-ip'))$('#session-ip').textContent='ไม่สามารถระบุได้';}
 }
@@ -1475,6 +1476,7 @@ async function studentHome(){
   studentRoomInfo.advisor_name,studentRoomInfo.advisor,
   studentRoomInfo.homeroom_teacher_name,studentRoomInfo.teacher_name,'-'
  );
+  renderSessionInfo();
  app.innerHTML=`<div class="hero student-welcome"><h1 style="margin-top:12px">ยินดีต้อนรับ ${esc(profile.name||'')}</h1><p class="muted">เลขที่ ${esc(studentRoomInfo.student_number||profile.student_number||'-')} · ห้อง ${esc(studentRoomInfo.name||'ยังไม่มีห้องเรียน')} · ${esc(studentSchool)}<br>ครูที่ปรึกษา: ${esc(studentAdvisor)}</p></div><h2>ข้อสอบที่ได้รับมอบหมาย</h2><div class="grid grid-cards">${assigned.map(e=>{const closed=new Date(e.server_now)>=new Date(e.closes_at);const notOpen=new Date(e.server_now)<new Date(e.opens_at);const hasAttempt=!!e.attempt_id;const retakesLeft=Number(e.retakes_left??0);const canStart=(!hasAttempt&&!notOpen&&!closed&&e.state!=='closed')||(hasAttempt&&e.can_retake);const action=hasAttempt&&!e.can_retake?'resume':'start-assigned';const btn=hasAttempt?(e.can_retake?`ทำซ้ำ${retakesLeft?` (เหลือ ${retakesLeft} ครั้ง)`:''}`:'เปิดข้อสอบ / ดูผล'):'เริ่มสอบ';const note=hasAttempt&&e.allow_retake&&!e.can_retake?(closed?'หมดเวลารับคำตอบแล้ว':retakesLeft<=0?'ทำครบจำนวนครั้งที่กำหนดแล้ว':'ยังทำซ้ำไม่ได้') : '';const teacherId=String(idOf(e)||'');const teacher=teacherInfo[teacherId]||{};const teacherName=firstValue(e.teacher_name,e.teacher?.name,teacher.name,teacher.full_name,teacher.display_name,'');return `<section class="card exam-card"><span class="pill ${e.attempt_status==='submitted'&&!e.can_retake?'':notOpen?'warn':closed?'exam-expired':'ok'}">${closed?'หมดเวลารับคำตอบ':'เปิดสอบ'}</span><h2>${esc(e.title)}</h2><div class="exam-meta"><div class="exam-meta-row"><span class="exam-meta-label">วิชา</span><span class="exam-meta-value">${esc(e.subject||e.subject_name||'-')}</span></div><div class="exam-meta-row"><span class="exam-meta-label">รหัสวิชา</span><span class="exam-meta-value">${esc(e.course||e.course_code||'-')}</span></div><div class="exam-meta-row"><span class="exam-meta-label">ครูผู้สอน</span><span class="exam-meta-value">${esc(teacherName||'ไม่พบข้อมูลครู')}</span></div><div class="exam-meta-row"><span class="exam-meta-label">เปิดให้เริ่มสอบ</span><span class="exam-meta-value">${examDateTime(e.opens_at)}</span></div><div class="exam-meta-row"><span class="exam-meta-label">ปิดรับคำตอบ</span><span class="exam-meta-value">${examDateTime(e.closes_at)}</span></div><div class="exam-meta-row"><span class="exam-meta-label">เวลาทำข้อสอบ</span><span class="exam-meta-value">${Number(e.duration_minutes)||'-'} นาที</span></div><div class="exam-meta-row"><span class="exam-meta-label">คะแนนเต็ม</span><span class="exam-meta-value">${Number(e.total_score)||0} คะแนน</span></div><div class="exam-meta-row"><span class="exam-meta-label">ย้อนกลับข้อก่อนหน้า</span><span class="exam-meta-value">${e.allow_back===false?'ไม่อนุญาต':'อนุญาต'}</span></div><div class="exam-meta-row"><span class="exam-meta-label">การทำซ้ำ</span><span class="exam-meta-value">${e.allow_retake?'ได้ '+Number(e.retake_limit||1)+' ครั้ง':'ไม่อนุญาต'}</span></div>${note?`<div class="exam-meta-row"><span class="exam-meta-label">หมายเหตุ</span><span class="exam-meta-value warn">${note}</span></div>`:''}</div><div class="pre-exam-instructions"><details><summary>อ่านคำชี้แจงก่อนสอบ</summary><p class="pre">${esc(e.instructions||'ไม่มีคำชี้แจงเพิ่มเติม')}</p></details></div><button data-action="${action}" data-id="${hasAttempt&&!e.can_retake?e.attempt_id:e.id}" ${canStart||hasAttempt&&!e.can_retake?'':'disabled'}>${btn}</button></section>`}).join('')||'<div class="card empty">ยังไม่มีข้อสอบที่ได้รับมอบหมาย</div>'}</div><h2 style="margin-top:24px">ประวัติการสอบ</h2>${list.map(a=>`<div class="card row between"><div><h3>${esc(a.title)}</h3><small>${a.status==='submitted'?a.result_visible?'คะแนน '+a.score+' / '+a.total_score:'ส่งแล้ว · รอประกาศคะแนน':'กำลังทำ · หมดเวลา '+date(a.deadline)}</small></div><button class="secondary" data-action="resume" data-id="${a.id}">${a.status==='submitted'?'ดูผล':'ทำต่อ'}</button></div>`).join('')||'<div class="card empty">ยังไม่มีประวัติการสอบ</div>'}`;
 }
 function eventTime(e){
