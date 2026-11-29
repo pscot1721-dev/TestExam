@@ -1413,7 +1413,8 @@ function assignmentFields(e){
 }
 async function studentHome(){
  current=null;const [list,assignedRaw]=await Promise.all([api('my-attempts'),api('assigned-exams')]);
- const assigned=(assignedRaw||[]).filter(e=>e.state!=='closed');
+ const latestAttemptByExam={};(list||[]).forEach(a=>{if(a.exam_id&&!latestAttemptByExam[String(a.exam_id)])latestAttemptByExam[String(a.exam_id)]=a;});
+ const assigned=(assignedRaw||[]).filter(e=>e.state!=='closed').map(e=>{const a=latestAttemptByExam[String(e.id||e.exam_id||'')];return a?{...e,attempt_id:a.id,attempt_status:a.status,result_visible:!!a.result_visible}:e;});
  const teacherInfo={};
  const unwrapTeacher=x=>x?.teacher||x?.profile||x?.data?.teacher||x?.data?.profile||x?.data||x||{};
  const idOf=x=>x?.teacher_id||x?.advisor_teacher_id||x?.homeroom_teacher_id||x?.advisor_id||x?.teacher_profile_id||x?.teacher?.id||x?.advisor?.id||x?.created_by||x?.owner_id||'';
