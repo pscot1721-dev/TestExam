@@ -1914,11 +1914,20 @@ async function extraClick(action,id,b){
   const codes=splitCodesInput([...document.querySelectorAll('input[name=assign_student_confirmed]')].map(x=>x.value).join('\n'));
   if(!codes.length)throw Error('กรุณาตรวจสอบและยืนยันรหัสนักเรียนก่อน');
   const studentIds=[];
-  for(const code of codes){const s=await api('student-link-by-code',{student_code:code});if(s?.id)studentIds.push(s.id);}
+  for(const code of codes){
+   const linked=await api('student-link-by-code',{student_code:code});
+   const studentId=linked?.id||linked?.student?.id||linked?.data?.id||linked?.data?.student?.id;
+   if(studentId)studentIds.push(studentId);
+  }
   const uniqueIds=[...new Set(studentIds)];
   if(!uniqueIds.length)throw Error('ไม่พบรหัสนักเรียนที่สามารถมอบหมายได้');
   const result=await api('exam-reassign-students',{exam_id:builder.id,student_ids:uniqueIds});
-  toast(result?.message||`มอบหมายรอบใหม่สำเร็จ ${result?.reassigned_count||uniqueIds.length} คน`);
+  const reassignedCount=Number(result?.reassigned_count??result?.data?.reassigned_count??0);
+  const confirmed=result?.ok===true||result?.data?.ok===true;
+  if(!confirmed||reassignedCount!==uniqueIds.length){
+   throw Error(result?.message||result?.data?.message||'ระบบยังยืนยันการบันทึกสิทธิ์ไม่ครบ กรุณาลองใหม่อีกครั้ง');
+  }
+  toast(`บันทึกสิทธิ์ทำข้อสอบรอบใหม่สำเร็จ ${reassignedCount} คน`);
   const holder=document.querySelector('#assignment-confirmed-codes');
   const button=holder?.querySelector('[data-action="reassign-confirmed-students"]');
   if(button)button.remove();
