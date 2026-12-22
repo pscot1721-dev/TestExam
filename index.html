@@ -928,7 +928,7 @@ async function teacherToken(){
  }return teacher.access_token;
 }
 async function api(action,data={},keepalive=false){data={...data,client_version:2};
- const management=['staff-login','student-login','students','student-save','student-pin','student-password','student-delete','student-delete-direct','students-import','student-check-by-code','student-link-by-code','student-link-room-by-code','student-remove-from-teacher','teacher-public','classes','class-save','class-get','class-members','class-move','class-delete','admin-overview','admin-teachers','admin-create','admin-save','admin-password','admin-delete','admin-delete','admin-own-password'].includes(action);
+ const management=['staff-login','student-login','students','student-save','student-pin','student-password','student-delete','student-delete-direct','students-import','student-check-by-code','student-link-by-code','student-link-room-by-code','student-remove-from-teacher','teacher-public','classes','class-save','class-get','class-members','class-move','class-delete','admin-overview','admin-teachers','admin-create','admin-save','admin-password','admin-delete','admin-delete','admin-auth-lookup','admin-own-password'].includes(action);
  const headers={'Content-Type':'application/json',apikey:key};
  if(student)headers['x-student-token']=student.token;
  else if(teacher?.token)headers['x-staff-token']=teacher.token;
@@ -1397,8 +1397,8 @@ async function adminHome(){
   <h2>ความปลอดภัยบัญชีผู้ดูแลระบบ</h2>
   <p class="muted">เปลี่ยนรหัสผ่านบัญชี Admin ของคุณ ต้องยืนยันรหัสผ่านปัจจุบันก่อนบันทึก</p>
   ${field('รหัสผ่านปัจจุบัน','current_password','','password','required minlength="1" maxlength="72" autocomplete="current-password"')}
-  ${field('รหัสผ่านใหม่ (อย่างน้อย 12 ตัว)','new_password','','password','required minlength="12" maxlength="72" autocomplete="new-password"')}
-  ${field('ยืนยันรหัสผ่านใหม่','confirm_password','','password','required minlength="12" maxlength="72" autocomplete="new-password"')}
+  ${field('รหัสผ่านใหม่ (ตั้งแต่ 1 ตัวอักษร)','new_password','','password','required minlength="1" maxlength="72" autocomplete="new-password"')}
+  ${field('ยืนยันรหัสผ่านใหม่','confirm_password','','password','required minlength="1" maxlength="72" autocomplete="new-password"')}
   <button type="submit">เปลี่ยนรหัสผ่าน Admin</button><div class="form-error" role="alert"></div>
  </form>
  <div class="card tablewrap"><h2>ข้อมูลบัญชีครู</h2><table><thead><tr><th>Username</th><th>ชื่อครู</th><th>โรงเรียน</th><th>สถานะ</th><th>เข้าสู่ระบบล่าสุด</th><th>จัดการ</th></tr></thead><tbody>${staff.map(t=>`<tr><td><strong>${esc(t.username||'-')}</strong></td><td>${esc(t.name||'-')}</td><td>${esc(t.organization||'-')}</td><td><span class="pill ${t.active?'ok':'mute'}">${t.active?'เปิดใช้งาน':'ปิดใช้งาน'}</span></td><td>${t.last_login_at?date(t.last_login_at):'ยังไม่เข้าสู่ระบบ'}</td><td><div class="row"><button class="secondary" data-action="edit-teacher" data-id="${t.id}">แก้ไข</button><button class="secondary" data-action="teacher-password" data-id="${t.id}">รีเซ็ตรหัสผ่าน</button></div></td></tr>`).join('')||'<tr><td colspan="6" class="empty">ยังไม่มีบัญชีครู</td></tr>'}</tbody></table></div>`;
@@ -1862,11 +1862,19 @@ async function renderSchoolStudents(classIds){
 }
 async function extraSubmit(f,d){const id=f.getAttribute('id');
  if(id==='school-student-retrieve-form'){const class_ids=new FormData(f).getAll('class_ids');if(!class_ids.length)throw Error('กรุณาเลือกห้องเรียนอย่างน้อย 1 ห้อง');await renderSchoolStudents(class_ids);return true;}
- if(id==='login-form'){teacher=student=null;sessionStorage.removeItem('te-teacher');sessionStorage.removeItem('te-student');const username=d.username.trim();const password=d.password;const looksEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(username);const loginAuth=async()=>{teacher=await authRequest('token?grant_type=password',{email:username,password});put('te-teacher',teacher)};const loginStaff=async()=>{teacher=await api('staff-login',{username,password});put('te-teacher',teacher)};const loginStudent=async()=>{student=await api('student-login',{code:username,password});put('te-student',student)};try{if(looksEmail){try{await loginAuth()}catch(e0){try{await loginStaff()}catch(e1){await loginStudent()}}}else{try{await loginStaff()}catch(e1){try{await loginStudent()}catch(e2){await loginAuth()}}}}catch(e){throw Error('Username หรือ Password ไม่ถูกต้อง');}await home();}
+ if(id==='login-form'){teacher=student=null;sessionStorage.removeItem('te-teacher');sessionStorage.removeItem('te-student');const username=d.username.trim();const password=d.password;const looksEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(username);const loginAuth=async()=>{let email=username;if(!looksEmail){const account=await api('admin-auth-lookup',{username});email=account.email;}teacher=await authRequest('token?grant_type=password',{email,password});put('te-teacher',teacher)};const loginStaff=async()=>{teacher=await api('staff-login',{username,password});put('te-teacher',teacher)};const loginStudent=async()=>{student=await api('student-login',{code:username,password});put('te-student',student)};try{if(looksEmail){try{await loginAuth()}catch(e0){try{await loginStaff()}catch(e1){await loginStudent()}}}else{try{await loginStaff()}catch(e1){try{await loginStudent()}catch(e2){await loginAuth()}}}}catch(e){throw Error('Username หรือ Password ไม่ถูกต้อง');}await home();}
   else if(id==='profile-form'){delete d.contact;const previousOrganization=String(profile?.organization||'').trim().toLocaleLowerCase('th-TH');await api('profile-save',d);profile=await api('me');account();const nextOrganization=String(profile?.organization||'').trim().toLocaleLowerCase('th-TH');if(previousOrganization!==nextOrganization){toast('เปลี่ยนโรงเรียนแล้ว ระบบรีเซ็ตห้องเรียนและรายชื่อนักเรียนเดิมเรียบร้อย กรุณาดึงข้อมูลจากโรงเรียนใหม่');}else{toast('บันทึกโปรไฟล์แล้ว');}}
  else if(id==='admin-own-password'){
   if(d.new_password!==d.confirm_password)throw Error('รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน');
-  await api('admin-own-password',{current_password:d.current_password,new_password:d.new_password});
+  if(!d.new_password || new TextEncoder().encode(d.new_password).length>72)throw Error('รหัสผ่านต้องมีอย่างน้อย 1 ตัวอักษร และไม่เกิน 72 ไบต์');
+  if(teacher?.token){
+   await api('admin-own-password',{current_password:d.current_password,new_password:d.new_password});
+  }else{
+   const email=profile?.email||(await api('admin-auth-lookup',{username:'admin'})).email;
+   const verified=await authRequest('token?grant_type=password',{email,password:d.current_password});
+   teacher=verified;put('te-teacher',verified);
+   await api('admin-own-password',{new_password:d.new_password});
+  }
   teacher=student=null;profile=null;
   sessionStorage.removeItem('te-teacher');sessionStorage.removeItem('te-student');
   login();toast('เปลี่ยนรหัสผ่าน Admin แล้ว กรุณาเข้าสู่ระบบด้วยรหัสผ่านใหม่');
